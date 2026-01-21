@@ -1,5 +1,6 @@
 package com.todoapp
 
+import com.todoapp.data.DatabaseFactory
 import com.todoapp.data.repositories.UserRepository
 import com.todoapp.data.repositories.TaskRepository
 import com.todoapp.routes.authRoutes
@@ -20,6 +21,7 @@ import io.ktor.server.plugins.statuspages.*
 import io.ktor.server.auth.*
 import io.ktor.server.auth.jwt.*
 import io.ktor.server.websocket.*
+import kotlinx.coroutines.runBlocking
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -36,10 +38,6 @@ fun main() {
 }
 
 fun Application.module() {
-    // Initialize repositories
-    val userRepository = UserRepository()
-    val taskRepository = TaskRepository()
-
     // Install StatusPages for error handling
     install(StatusPages) {
         exception<Throwable> { call, cause ->
@@ -69,16 +67,35 @@ fun Application.module() {
 
     val dateFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'")
 
-    // Main routing setup - ADD ALL ROUTES HERE
+    // Initialize Database FIRST
+    try {
+        println("🔄 Initializing database...")
+        runBlocking {
+            DatabaseFactory.init()
+        }
+        println("✅ Database initialized successfully")
+    } catch (e: Exception) {
+        println("❌ Database initialization failed: ${e.message}")
+        println("⚠️ Some features may not work without database connection")
+    }
+
+    // Initialize repositories AFTER database
+    val userRepository = UserRepository()
+    val taskRepository = TaskRepository()
+
+    // Main routing setup
     routing {
         // Basic test endpoints
         get("/") {
+            val dbStatus = if (DatabaseFactory.isInitialized()) "connected" else "disconnected"
+
             call.respondText("""
                 {
                     "message": "Collaborative Todo API",
                     "version": "1.0.0",
                     "status": "running",
                     "timestamp": "${dateFormat.format(Date())}",
+                    "database": "$dbStatus",
                     "endpoints": [
                         {"path": "/test", "method": "GET", "description": "Test endpoint"},
                         {"path": "/health", "method": "GET", "description": "Health check"},
@@ -103,36 +120,41 @@ fun Application.module() {
         }
 
         get("/test") {
+            val dbStatus = if (DatabaseFactory.isInitialized()) "connected" else "disconnected"
+
             call.respondText("""
                 {
                     "success": true,
                     "message": "Server is working perfectly!",
                     "kotlinVersion": "1.9.22",
                     "ktorVersion": "2.3.7",
+                    "database": "$dbStatus",
                     "timestamp": "${dateFormat.format(Date())}",
                     "features": [
-                        {"name": "Authentication", "status": "ready"},
-                        {"name": "Database", "status": "ready"},
+                        {"name": "Authentication", "status": "${if (DatabaseFactory.isInitialized()) "ready" else "pending"}"},
+                        {"name": "Database", "status": "${if (DatabaseFactory.isInitialized()) "ready" else "disconnected"}"},
                         {"name": "WebSockets", "status": "ready"},
                         {"name": "Real-time updates", "status": "ready"},
-                        {"name": "Task sharing", "status": "ready"}
+                        {"name": "Task sharing", "status": "${if (DatabaseFactory.isInitialized()) "ready" else "pending"}"}
                     ]
                 }
             """.trimIndent(), ContentType.Application.Json)
         }
 
         get("/health") {
+            val dbStatus = if (DatabaseFactory.isInitialized()) "connected" else "disconnected"
+
             call.respondText("""
                 {
-                    "status": "healthy",
+                    "status": "${if (DatabaseFactory.isInitialized()) "healthy" else "degraded"}",
                     "service": "todo-backend",
                     "timestamp": "${dateFormat.format(Date())}",
                     "checks": {
                         "server": "running",
                         "api": "responding",
                         "dependencies": "loaded",
-                        "database": "connected",
-                        "auth": "configured",
+                        "database": "$dbStatus",
+                        "auth": "${if (DatabaseFactory.isInitialized()) "ready" else "pending"}",
                         "websockets": "ready"
                     }
                 }
@@ -156,7 +178,7 @@ fun Application.module() {
             """.trimIndent(), ContentType.Application.Json)
         }
 
-        // ⭐⭐⭐ CRITICAL: Add ALL your route registrations here ⭐⭐⭐
+        // Add ALL your route registrations here
         authRoutes(userRepository)       // Authentication routes
         userRoutes(userRepository)       // User management routes
         taskRoutes(taskRepository)       // Task management routes
@@ -166,17 +188,15 @@ fun Application.module() {
     println("========================================")
     println("✅ Server started successfully!")
     println("📍 URL: http://localhost:8080")
+    println("📊 Database: ${if (DatabaseFactory.isInitialized()) "Connected ✅" else "Disconnected ⚠️"}")
     println("📡 Test endpoints:")
     println("   • http://localhost:8080/")
     println("   • http://localhost:8080/test")
     println("   • http://localhost:8080/health")
-    println("   • http://localhost:8080/info")
     println("📱 Auth endpoints:")
     println("   • POST http://localhost:8080/auth/register")
     println("   • POST http://localhost:8080/auth/login")
-    println("   • GET  http://localhost:8080/auth/validate")
     println("🔌 WebSocket:")
-    println("   • ws://localhost:8080/ws?token=YOUR_TOKEN")
     println("   • GET http://localhost:8080/ws/connections")
     println("========================================")
 }
